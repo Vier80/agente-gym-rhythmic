@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """Agente Gym Rhythmic – risultati della ginnastica ritmica (World Gymnastics/FIG -> Notion) (scheda 91)
 
-Versione 0.1 (25/12/2026) · derivata da scrape_gym.py 0.2 (ginnastica artistica, scheda 90)
+Versione 0.2 (25/12/2026) · solo concorsi generali · derivata da scrape_gym.py 0.2 (ginnastica artistica, scheda 90)
 ---------------------------------------------------------------------------
 Legge dal sito ufficiale (www.gymnastics.sport, pagina «Results») le classifiche di ginnastica
 ritmica e le scrive nel database Notion «Agente Gym Rhythmic»:
-UNA RIGA PER GINNASTA, PER SPECIALITÀ E PER GARA (una riga per gruppo nelle prove di squadra).
+UNA RIGA PER GINNASTA (o per gruppo) E PER GARA.
 
-Prove individuali: concorso generale (All-Around), cerchio, palla, clavette, nastro.
-Prove di gruppo:   concorso generale, 5 attrezzi uguali, 3+2 attrezzi misti
-                   (gli attrezzi cambiano negli anni: 5 nastri nel 2025, 5 palle nel 2026).
-A LA28 danno medaglie solo i DUE concorsi generali: individuale e di gruppo.
+Scrive SOLO i due concorsi generali, le uniche prove con medaglia a LA28 (scelta di Gualtiero, 25/12/2026):
+  Individual All-Around = concorso generale individuale · Group All-Around = concorso generale a squadre.
+Gli attrezzi (cerchio, palla, clavette, nastro, esercizi di gruppo) li legge ma NON li scrive: servono a
+calcolare il concorso generale delle Coppe e a controllare chi è davvero classificata.
 
 Gare lette (campo TIER del workflow, numeri separati da virgola):
   TIER 1  Olimpiadi, Mondiali Senior e Junior, Europei Senior e Junior, Africani, Asiatici,
           Panamericani, Oceania
   TIER 2  Coppa del Mondo, World Challenge Cup, European Cup
-  TIER 3  Grand Prix (Tartu, Marbella, Thiais) e tornei: Miss Valentine, Aphrodite Cup, Sofia Cup,
+  TIER 3  Grand Prix (Tartu, Marbella, Thiais, Brno) e tornei: Miss Valentine, Aphrodite Cup, Sofia Cup,
           AGF Trophy, Gymnastik International, Gdynia Rhythmic Stars
-          (qui il sito ha quasi sempre solo il libro in PDF: servono le integrazioni)
+          (qui il sito ha quasi sempre solo il libro in PDF: vale integrazioni_rhythmic.csv)
   TIER 4  Giochi multisport e campionati regionali Senior (Sudamericani)
   Il TIER 5 (Serie A, Assoluti, Bundesliga) NON è sul sito FIG e qui non c'è (scheda 91 §3.3).
 
@@ -34,7 +34,8 @@ Regole:
 - «Posizione»: prima i finalisti, poi gli altri nell'ordine della qualificazione;
 - concorso generale: nelle Coppe non c'è una finale, quindi la classifica unica è scritta come «Finale»;
   se il sito non la riporta, la calcolo sommando le qualificazioni degli attrezzi (scheda 91 §6);
-- chi non ha fatto abbastanza attrezzi non è classificato nel concorso generale e non viene scritto;
+- chi non ha fatto abbastanza attrezzi, o è fuori classifica (oltre il limite di ginnaste per nazione),
+  non viene scritto;
 - russe e bielorusse hanno sempre NOC RUS / BLR, anche dove il sito scrive AIN;
 - «ID univoco» = FIG|<id gara>|<S o J>|<I o G>|<prova>|<ID FIG>   (gruppi: il NOC).
 
@@ -57,7 +58,7 @@ from pathlib import Path
 import requests
 
 # ====================================================================== IMPOSTAZIONI
-VERSIONE = "0.1"
+VERSIONE = "0.2"
 CARTELLA = Path(".")
 SITO = "https://www.gymnastics.sport"
 API = SITO + "/api"
@@ -110,10 +111,9 @@ LIVELLO_TIER = {
     "Grand Prix": "3", "Tornei internazionali": "3",
     "Giochi multisport": "4", "Campionati regionali": "4",
 }
-# Tornei a invito scelti da Gualtiero (TIER 3). Il Grand Prix di Brno non era nell'elenco: resta fuori
-# finché non lo decide (scheda 91, D5). EuskalGym è un gala senza classifica: non c'è (D6).
+# Tornei a invito scelti da Gualtiero (TIER 3), con il Grand Prix di Brno.
+# EuskalGym è un gala senza classifica: non c'è.
 GRAND_PRIX = re.compile(r"grand prix|internationaux de thiais", re.I)
-GRAND_PRIX_ESCLUSI = re.compile(r"brno", re.I)
 TORNEI_A_INVITO = re.compile(r"miss valentine|aphrodite cup|sofia cup|agf trophy|gymnastik international|"
                              r"gdynia rhythmic", re.I)
 
@@ -121,15 +121,21 @@ TORNEI_A_INVITO = re.compile(r"miss valentine|aphrodite cup|sofia cup|agf trophy
 # Se un Gioco non è in questo elenco non viene scritto: la data sbagliata non si potrebbe correggere.
 DATE_VERE = {
     17746: "2025-07-19",    # Universiadi Rhine-Ruhr (Essen)
+    18370: "2025-10-26",    # Giochi centroamericani, Città del Guatemala (libro 20698, pag. 3)
+    18468: "2025-12-04",    # Giochi bolivariani, Lima (libro 21612, pag. 91)
+    18666: "2026-07-28",    # Giochi centroamericani e caraibici, Santo Domingo (libro 24402, pag. 111)
+    17711: "2026-08-26",    # Giochi del Mediterraneo, Taranto (libro 23888, pag. 179-180)
+    18708: "2026-09-21",    # Giochi sudamericani, Rosario (libro 24033, pag. 2)
     18608: "2026-10-03",    # Giochi asiatici, Nagoya
 }
 
-# Finali per attrezzo non previste dal programma: la qualificazione è l'unica classifica
-#   18608 Giochi asiatici 2026 (medaglie solo nei concorsi generali) · 18492 European Cup di Baku 2026
-SENZA_FINALE = {18608, 18492}
-# Concorsi generali individuali che non assegnano medaglie: ogni nazione divide gli attrezzi tra più
-# ginnaste, quindi il «totale» del sito è una somma parziale. Mondiali Juniores 2025, Europei Juniores 2026.
-AA_NON_DISPUTATO = {17678, 18392}
+# Concorso generale con i «migliori 3 attrezzi su 4» ma SENZA finale: la qualificazione assegna le medaglie.
+#   18139 Asiatici di Singapore 2025 (libro 19364, pag. 39: elenco delle medaglie)
+SENZA_FINALE = {18139}
+# Concorsi generali che non assegnano medaglie: (gara, I/G)
+#   Mondiali Juniores 2025 ed Europei Juniores 2026, individuale: ogni nazione divide gli attrezzi tra più
+#   ginnaste, quindi il «totale» del sito è una somma parziale · Sofia Cup 2025: gruppi solo Junior (libro 18575)
+AA_NON_DISPUTATO = {(17678, "I"), (18392, "I"), (18013, "G")}
 
 # Ginnaste neutrali (AIN): paese per codice FIG. Se ne compare una nuova, la sua classifica si ferma.
 NEUTRALI = {
@@ -151,8 +157,7 @@ NEUTRALI = {
 # Gruppi neutrali senza elenco delle ginnaste sul sito: (gara, prova, posto) -> paese, dal libro ufficiale
 # (libro 22343: AIN1 = Bielorussia, AIN2 = Russia, come nella Coppa del Mondo di Baku 2026)
 GRUPPI_NEUTRALI = {
-    (18492, "AA", 1): "BLR", (18492, "AA", 2): "RUS", (18492, "5X", 2): "BLR", (18492, "5X", 4): "RUS",
-    (18492, "32", 1): "RUS", (18492, "32", 2): "BLR",
+    (18492, "AA", 1): "BLR", (18492, "AA", 2): "RUS",
 }
 
 TAGLIO = 8          # fuori dai circuiti, una classifica di 8 righe esatte può essere tagliata (Panamericani)
@@ -252,7 +257,7 @@ def livello_di(etichetta, titolo):
     if n == "international tournaments":
         if re.match(r"(rg )?european cup\b", t, re.I):
             return "European Cup", "S"
-        if GRAND_PRIX.search(t) and not GRAND_PRIX_ESCLUSI.search(t):
+        if GRAND_PRIX.search(t):
             return "Grand Prix", "S"
         if TORNEI_A_INVITO.search(t):
             return "Tornei internazionali", "S"
@@ -304,7 +309,7 @@ def chiama(percorso, parametri=None):
     return None
 
 
-def elenco_gare():
+def elenco_gare(integrazioni):
     """Gare di ritmica già concluse dal DATA_INIZIO, dei TIER scelti."""
     oggi = date.today().isoformat()
     elenco = chiama("/sporteventswithresult/", {
@@ -328,7 +333,8 @@ def elenco_gare():
             continue
         g["_livello"], g["_fascia"] = trovato
         eta = {a["id"] for a in chiama(f"/sportevents/{g['id']}/agecategories/") or []}
-        g["_tipi"] = [t for t in "IG" if PROVE[(t, g["_fascia"])][0] in eta]     # individuale e/o gruppi
+        g["_tipi"] = [t for t in "IG" if PROVE[(t, g["_fascia"])][0] in eta      # individuale e/o gruppi
+                      or (g["id"], t, "AA") in integrazioni]              # anche se c'è solo nel libro
         if not g["_tipi"]:
             scartate[f"{etichetta} senza ritmica {FASCE[g['_fascia']]}"] += 1
             continue
@@ -352,7 +358,8 @@ def leggi_integrazioni():
     «libro» = numero del libro sul sito FIG, oppure l'indirizzo completo di un altro PDF ufficiale."""
     gruppi = {}
     if not FILE_INTEGRAZIONI.exists():
-        # nella 0.1 il file non esiste ancora: le classifiche dubbie restano fuori, quindi nessun rischio
+        if not DRY_RUN:       # nel lancio vero il file è obbligatorio: senza, mancherebbero 40 classifiche
+            sys.exit("ERRORE: manca integrazioni_rhythmic.csv nella cartella principale del repository.")
         log("integrazioni_rhythmic.csv non c'è: uso solo il sito; le classifiche dubbie restano «DA INTEGRARE».")
         return gruppi
     with open(FILE_INTEGRAZIONI, encoding="utf-8-sig", newline="") as f:
@@ -498,34 +505,31 @@ def classifica(righe):
     return sorted(righe, key=lambda r: r["posizione"])
 
 
-def prepara_prova(g, tipo, sigla, blocco, attrezzi, attrezzi_ok, note):
-    """Applica le regole a una classifica del sito. Restituisce (righe, problemi)."""
+def prepara_prova(g, tipo, blocco, attrezzi, attrezzi_ok, note):
+    """Applica le regole a un concorso generale del sito. Restituisce (righe, problemi)."""
     # 1. Concorso generale assente: nelle Coppe lo calcolo
     calcolato = False
-    if not blocco and sigla == "AA" and g["_livello"] in COPPE and attrezzi_ok:
+    if not blocco and g["_livello"] in COPPE and attrezzi_ok:
         blocco = concorso_calcolato(attrezzi, tipo)
         calcolato = bool(blocco)
         if calcolato:
             note.append("assente sul sito: calcolato sommando le qualificazioni degli attrezzi")
     if not blocco:
         return [], []
-    guai = problemi(blocco, g, tipo, sigla)
-    ha = {f: any(r[f"{f}_pos"] is not None for r in blocco) for f in ("qual", "fin")}
-    # 2. Fasi mancanti
-    if sigla == "AA":
-        if tipo == "I" and not calcolato:
-            if not attrezzi_ok and g["_livello"] not in CIRCUITI:
-                guai.append("anche gli attrezzi sono incompleti: non posso controllare chi è classificata")
-            else:
-                blocco, migliori3 = controlla_concorso(blocco, attrezzi, note)
-                if migliori3 and not ha["fin"]:
-                    guai.append("manca la finale")
-        if not ha["fin"] and not guai:                     # gara unica: assegna le medaglie, è una finale
-            for r in blocco:
-                r["fin_pos"], r["fin_punti"] = r["qual_pos"], r["qual_punti"]
-                r["qual_pos"] = r["qual_punti"] = None
-    elif g["id"] not in SENZA_FINALE:
-        guai += [f"manca la {nome}" for f, nome in (("qual", "qualificazione"), ("fin", "finale")) if not ha[f]]
+    guai = problemi(blocco, g, tipo, "AA")
+    ha_finale = any(r["fin_pos"] is not None for r in blocco)
+    # 2. Chi è davvero classificata, e fasi mancanti
+    if tipo == "I" and not calcolato:
+        if not attrezzi_ok and g["_livello"] not in CIRCUITI:
+            guai.append("anche gli attrezzi sono incompleti: non posso controllare chi è classificata")
+        else:
+            blocco, migliori3 = controlla_concorso(blocco, attrezzi, note)
+            if migliori3 and not ha_finale and g["id"] not in SENZA_FINALE:
+                guai.append("manca la finale")
+    if not ha_finale and not guai:                         # gara unica: assegna le medaglie, è una finale
+        for r in blocco:
+            r["fin_pos"], r["fin_punti"] = r["qual_pos"], r["qual_punti"]
+            r["qual_pos"] = r["qual_punti"] = None
     return blocco, guai
 
 
@@ -538,70 +542,74 @@ def leggi_gara(g, integrazioni):
                         f"libro: {libro_di(g)}"]
     for tipo in g["_tipi"]:
         eta, prove = PROVE[(tipo, g["_fascia"])]
-        # leggo prima tutte le prove: il concorso generale si controlla con gli attrezzi
-        letto = {}
-        for numero, (sigla, specialita) in prove.items():
-            mie = []
-            libro = integrazioni.get((g["id"], tipo, sigla))
-            in_programma = numero in g["_prove"]
-            if not libro and not in_programma:
+        aa = next(n for n, (sigla, _) in prove.items() if sigla == "AA")     # numero della prova sul sito
+        specialita = prove[aa][1]
+        mie = []
+        libro = integrazioni.get((g["id"], tipo, "AA"))
+        if libro:                                          # il libro ufficiale vince: il sito non serve
+            blocco = [dict(r) for r in libro]
+            n = libro[0]["libro"]
+            fonte = n if n.startswith("http") else f"{SITO}/asset.php?id=fidb_{n}"
+            mie.append(f"{len(libro)} righe dal libro ufficiale")
+        elif aa not in g["_prove"] or (g["id"], tipo) in AA_NON_DISPUTATO:
+            continue                                       # concorso generale non in programma o senza medaglie
+        else:
+            fonte = f"{SITO}/site/events/results.php?idEvent={g['id']}"
+            # leggo prima tutte le prove: il concorso generale si controlla (o si calcola) con gli attrezzi
+            letto, errore = {}, False
+            for numero, (sigla, _) in prove.items():
+                if numero not in g["_prove"]:
+                    continue
+                risposta = chiama(f"/sportevents/{g['id']}/results/",
+                                  {"ageCategory": eta, "category": numero, "country": ""})
+                letto[sigla] = dal_sito(risposta, tipo, mie if sigla == "AA" else [])
+                errore |= sigla == "AA" and risposta is None
+            attrezzi = [v for k, v in letto.items() if k != "AA" and v]
+            attrezzi_ok = len(attrezzi) == (4 if tipo == "I" else 2) and all(
+                not problemi(b, g, tipo, "attrezzo") and any(r["qual_pos"] is not None for r in b) for b in attrezzi)
+            for r in [r for b in letto.values() for r in b]:
+                r["noc"] = paese_neutrale(r, g, tipo, "AA")
+            if errore:
+                continue                                   # l'errore è già nel rapporto: si rilancia
+            blocco, guai = prepara_prova(g, tipo, letto["AA"], attrezzi, attrezzi_ok, mie)
+            if not blocco:
+                vuote.append(specialita)
                 continue
-            if not libro and tipo == "I" and sigla == "AA" and g["id"] in AA_NON_DISPUTATO:
+            if guai:
+                da_integrare.append(f"{torneo} · {specialita}: {'; '.join(guai)} · libro: {libro_di(g)}")
                 continue
-            risposta = None if libro else chiama(f"/sportevents/{g['id']}/results/",
-                                                 {"ageCategory": eta, "category": numero, "country": ""})
-            blocco = [dict(r) for r in libro] if libro else dal_sito(risposta, tipo, mie)
-            for r in blocco:
-                r["noc"] = paese_neutrale(r, g, tipo, sigla)
-                if tipo == "G" and r["nome"].startswith("AIN"):
-                    r["nome"] = r["noc"]
-            letto[sigla] = (specialita, blocco, libro, mie, risposta is None and not libro)
-        attesi = 4 if tipo == "I" else 2
-        attrezzi = [v[1] for k, v in letto.items() if k != "AA" and v[1]]
-        attrezzi_ok = len(attrezzi) == attesi and all(
-            not problemi(b, g, tipo, "attrezzo") and any(r["qual_pos"] is not None for r in b) for b in attrezzi)
-        for sigla, (specialita, blocco, libro, mie, errore) in letto.items():
-            if libro:                                      # il libro ufficiale vince sul sito
-                n = libro[0]["libro"]
-                fonte = n if n.startswith("http") else f"{SITO}/asset.php?id=fidb_{n}"
-                mie.append(f"{len(libro)} righe dal libro ufficiale")
+        for r in blocco:
+            r["noc"] = paese_neutrale(r, g, tipo, "AA")
+            if tipo == "G" and r["nome"].startswith("AIN"):
+                r["nome"] = r["noc"]
+        sigla = "AA"
+        blocco = classifica(blocco)
+        ignoti = [f"{r['nome']} (ID FIG {r['id'] or r['idcomponenti'] or '?'})" for r in blocco
+                  if not r["noc"] or r["noc"].startswith("AIN")]
+        if ignoti:                                     # fermo tutta la classifica: entrerà completa
+            da_integrare.append(f"{torneo} · {specialita}: paese sconosciuto per {', '.join(ignoti)}: "
+                                "aggiungerlo all'elenco NEUTRALI (classifica non scritta)")
+            continue
+        gruppo = f"{g['id']}|{g['_fascia']}|{tipo}|{sigla}"
+        for r in blocco:
+            paese = r["noc"]
+            if tipo == "G":
+                # due gruppi della stessa nazione (tornei a invito): il nome della squadra li distingue
+                chi = paese if r["nome"] == paese else r["nome"].upper()
             else:
-                fonte = f"{SITO}/site/events/results.php?idEvent={g['id']}"
-                blocco, guai = prepara_prova(g, tipo, sigla, blocco, attrezzi, attrezzi_ok, mie)
-                if not blocco:
-                    if not errore:
-                        vuote.append(specialita)
-                    continue
-                if guai:
-                    da_integrare.append(f"{torneo} · {specialita}: {'; '.join(guai)} · libro: {libro_di(g)}")
-                    continue
-            blocco = classifica(blocco)
-            ignoti = [f"{r['nome']} (ID FIG {r['id'] or r['idcomponenti'] or '?'})" for r in blocco
-                      if not r["noc"] or r["noc"].startswith("AIN")]
-            if ignoti:                                     # fermo tutta la classifica: entrerà completa
-                da_integrare.append(f"{torneo} · {specialita}: paese sconosciuto per {', '.join(ignoti)}: "
-                                    "aggiungerlo all'elenco NEUTRALI (classifica non scritta)")
-                continue
-            gruppo = f"{g['id']}|{g['_fascia']}|{tipo}|{sigla}"
-            for r in blocco:
-                paese = r["noc"]
-                if tipo == "G":
-                    # due gruppi della stessa nazione (tornei a invito): il nome della squadra li distingue
-                    chi = paese if r["nome"] == paese else r["nome"].upper()
-                else:
-                    chi = r["id"] or f"{chiave_nome(r['nome'])} {paese}"
-                valori = {
-                    "titolo": f"{r['nome']} · {specialita} · {torneo}", "ginnasta": r["nome"], "noc": paese,
-                    "idfig": r["id"], "componenti": r["componenti"], "idcomponenti": r["idcomponenti"],
-                    "gender": "Women", "fascia": FASCE[g["_fascia"]], "specialita": specialita,
-                    "posizione": r["posizione"], "fase": r["fase"], "fin_pos": r["fin_pos"],
-                    "fin_punti": r["fin_punti"], "qual_pos": r["qual_pos"], "qual_punti": r["qual_punti"],
-                    "partenti": len(blocco), "torneo": torneo, "livello": g["_livello"], "data": g["_data"],
-                    "fonte": fonte, "uid": f"FIG|{gruppo}|{chi}",      # NON va mai cambiato (creerebbe doppioni)
-                }
-                righe.append({**{COLONNE[k]: v for k, v in valori.items()},
-                              "_gruppo": gruppo, "_nome": (gruppo, chiave_nome(r["nome"]))})
-            note.extend(f"{specialita}: {n}" for n in mie)
+                chi = r["id"] or f"{chiave_nome(r['nome'])} {paese}"
+            valori = {
+                "titolo": f"{r['nome']} · {specialita} · {torneo}", "ginnasta": r["nome"], "noc": paese,
+                "idfig": r["id"], "componenti": r["componenti"], "idcomponenti": r["idcomponenti"],
+                "gender": "Women", "fascia": FASCE[g["_fascia"]], "specialita": specialita,
+                "posizione": r["posizione"], "fase": r["fase"], "fin_pos": r["fin_pos"],
+                "fin_punti": r["fin_punti"], "qual_pos": r["qual_pos"], "qual_punti": r["qual_punti"],
+                "partenti": len(blocco), "torneo": torneo, "livello": g["_livello"], "data": g["_data"],
+                "fonte": fonte, "uid": f"FIG|{gruppo}|{chi}",      # NON va mai cambiato (creerebbe doppioni)
+            }
+            righe.append({**{COLONNE[k]: v for k, v in valori.items()},
+                          "_gruppo": gruppo, "_nome": (gruppo, chiave_nome(r["nome"]))})
+        note.extend(f"{specialita}: {n}" for n in mie)
     if vuote:
         elenco = "TUTTE le classifiche" if not righe and not da_integrare else ", ".join(vuote)
         da_integrare.append(f"{torneo} · {elenco}: nessun risultato sul sito · libro: {libro_di(g)}")
@@ -764,7 +772,7 @@ def main():
 
     # 2. Libri ufficiali ed elenco delle gare
     integrazioni = leggi_integrazioni()
-    gare = elenco_gare()
+    gare = elenco_gare(integrazioni)
     log(f"Gare da leggere: {len(gare)}\n")
     if not gare:
         log("Nessuna gara scelta: controlla TIER, DATA_INIZIO e SOLO_GARA.")
