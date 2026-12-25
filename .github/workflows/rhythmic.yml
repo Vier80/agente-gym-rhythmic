@@ -1,0 +1,74 @@
+# Workflow «Agente Gym Rhythmic» · versione 1 (25/12/2026) · Progetto LA28 · scheda 91
+# Da mettere nel repository vier80/agente-gym-rhythmic come:
+#   .github/workflows/rhythmic.yml      (Add file → Create new file; attenzione al punto iniziale)
+# Si lancia a mano: Actions → Agente Gym Rhythmic → Run workflow.
+# Con dry_run = "true" (predefinito) legge il sito FIG ma NON scrive su Notion.
+
+name: Agente Gym Rhythmic
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Solo prova (non scrive su Notion)?"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+      tier:
+        description: "Gruppi di gare da leggere"
+        type: choice
+        options: ["1", "1,2", "1,2,3", "1,2,3,4"]
+        default: "1,2,3,4"
+      solo_gara:
+        description: "Facoltativo, solo il valore: testo del nome o della città (es. Milan) oppure numero FIG (es. 17877)"
+        default: ""
+      data_inizio:
+        description: "Prima data da leggere (AAAA-MM-GG)"
+        default: "2025-01-01"
+
+permissions:
+  contents: read
+
+# Un lancio alla volta: due lanci insieme potrebbero scrivere doppioni in Notion
+concurrency:
+  group: agente-gym-rhythmic
+  cancel-in-progress: false
+
+jobs:
+  agente:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      # 1. Scarica i file del repository
+      - uses: actions/checkout@v4
+
+      # 2. Prepara Python
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 3. Installa le librerie (requirements.txt: requests)
+      - name: Installa il necessario
+        run: pip install -r requirements.txt
+
+      # 4. Legge il sito FIG e (se dry_run = false) scrive su Notion
+      - name: Legge World Gymnastics e scrive su Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+          DRY_RUN: ${{ inputs.dry_run || 'true' }}
+          TIER: ${{ inputs.tier || '1,2,3,4' }}
+          SOLO_GARA: ${{ inputs.solo_gara }}
+          DATA_INIZIO: ${{ inputs.data_inizio || '2025-01-01' }}
+        run: python -u scrape_rhythmic.py
+
+      # 5. Conserva rapporto e CSV (scaricabili da «Artifacts»)
+      - name: Conserva rapporto e CSV
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapporto-rhythmic
+          path: |
+            rapporto_rhythmic.txt
+            prova_rhythmic.csv
+          if-no-files-found: ignore
